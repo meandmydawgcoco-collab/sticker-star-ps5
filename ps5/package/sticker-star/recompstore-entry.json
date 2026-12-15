@@ -1,0 +1,36 @@
+{
+  "id": "PPSA93160",
+  "name": "Paper Mario: Sticker Star Remastered",
+  "kind": "community",
+  "author": "meandmydawgcoco-collab",
+  "version": "0.1.0",
+  "blurb": "Bring your own game. Built on Zakuro.",
+  "needs": "Your own decrypted 3DS game. For now you build the app on your PC from it (see the README): the fast app holds your game's code, so it can't be handed out.",
+  "source": {
+    "type": "github",
+    "repo": "meandmydawgcoco-collab/sticker-star-ps5",
+    "asset": "sticker-star-ps5-*-PPSA93160.zip",
+    "inside": "PPSA93160"
+  },
+  "setup": {
+    "dataDir": ".",
+    "slots": [
+      {
+        "key": "game",
+        "label": "Your own decrypted dump of the game (.3ds, .cci or .cia), title 00040000000A5F00.",
+        "kind": "file",
+        "to": ".",
+        "ext": ".3ds .cci .cia",
+        "name": "game.3ds"
+      },
+      {
+        "key": "ps5file",
+        "label": "The game's PS5 file, 00040000000A5F00.ps5.so, made from your dump on a Windows PC with 'Make the PS5 file.bat'. Without it the game runs far too slowly.",
+        "kind": "file",
+        "to": ".",
+        "ext": ".so",
+        "name": "00040000000A5F00.ps5.so"
+      }
+    ]
+  }
+}
