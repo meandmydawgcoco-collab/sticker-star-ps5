@@ -82,3 +82,7 @@ It will be once the separate game-code file loads on the console.
   (GPL-3.0-or-later / MIT). None of their files are in this repository.
 
 Paper Mario is Nintendo's. This project is not made or endorsed by Nintendo.
+
+## Request a feature
+
+Is there something you'd like to see? [Open an issue](https://github.com/meandmydawgcoco-collab/sticker-star-ps5/issues/new) and describe it. Feature requests are shared across all of these game ports, and we'll try to add them to every game, not just this one.
