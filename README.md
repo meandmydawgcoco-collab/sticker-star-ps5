@@ -1,5 +1,11 @@
 # Sticker Star Remastered for PS5
 
+> [!WARNING]
+> **NEVER run random, untrusted PowerShell scripts from strangers.** Not from issues, comments, Discord or videos.
+> A command like `iex (irm ...)` downloads and runs a program from someone else's site, and can take over your PC.
+> This project never asks you to paste one: the only PowerShell it uses is in its own files and releases.
+> If a comment tells you to run one, don't, and report it.
+
 Paper Mario: Sticker Star (3DS) on a jailbroken PS5, with the Sticker Star PC Remastered
 menu and fixes. It runs on [Zakuro](https://github.com/fearkov/zakuro) (the PS5 core is a patch to
 Zakuro 0.2.33) and draws with [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) (Mesa RADV).
