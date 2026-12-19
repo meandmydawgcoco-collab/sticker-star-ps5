@@ -21,15 +21,22 @@ source and the scripts to build it, not a ready-made app.
 Tested on one PS5 (jailbroken, homebrew installed to `/data/homebrew/PPSA93160`):
 
 - The game runs at full speed with the remaster's settings menu (Touchpad click opens it).
-- DualSense controls, the one-screen (smart) layout, the texture pack and mods.
+- **All 38 levels played on the PS5 (v0.1.1):** each was loaded from the world map, walked into
+  and fought in, with no crash or error in any of them. Battles (stickers, the block cue, enemy HP),
+  the world map, the album and Paperize shown as a panel on the one-screen layout all work.
+- DualSense controls, rumble, adaptive triggers and light bar, the one-screen (smart) layout, the
+  texture pack and mods (World 3 keeps its own textures with the TTYD-style mod on).
 - Block timing (Easy / Regular / Hard) and the block cue.
 
-Not yet checked on the PS5:
+Not yet done:
 
-- The album or Paperize shown as a panel on the one-screen layout (this version's fix).
-  Before it, the bottom screen stayed hidden when the album opened, so the game looked stuck.
 - Loading the game's code from a separate file (`00040000000A5F00.ps5.so`) instead of
   building it into the app. Until that works, you must build the app yourself.
+
+Test builds (built with `ZAKURO_TEST_AUTOPLAY=1`, never for playing) can save both screens as pictures
+every 5 seconds (a file called `shots` in `zakuro-data`) and take button presses from a file called
+`press` there, so a PS5 can be playtested over the network without Remote Play. A normal build ignores
+both files.
 
 ## Controls
 
@@ -50,7 +57,7 @@ Not yet checked on the PS5:
 You need a Windows PC with WSL (Ubuntu), about 30 GB free and a couple of hours the first time.
 
 1. **Tools on Windows**: Rust (`rustup target add x86_64-unknown-freebsd`, `rustup component add rust-src`),
-   Visual Studio 2022 Build Tools with its clang, Git for Windows, and the
+   Visual Studio 2022 Build Tools with its clang (or the LLVM release from llvm.org), Git for Windows, and the
    [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) v0.50 unpacked in `sdk-bin/`.
 2. **Zakuro with the PS5 changes**: get Zakuro's source at version 0.2.33 (https://github.com/fearkov/zakuro) into `zakuro-ss/`,
    then `git apply zakuro-patch/sticker-star-ps5.patch` inside it.

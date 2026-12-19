@@ -150,7 +150,7 @@ index 1916d1a..e4e0c31 100644
              ranges.overwrote = cheat.builtin.then(|| std::mem::take(&mut cheat.overwrote));
              execute(system, &code, pad, &mut ranges);
 diff --git a/crates/zakuro-core/src/lib.rs b/crates/zakuro-core/src/lib.rs
-index 5f4504b..ca8f49f 100644
+index 5f4504b..932dca4 100644
 --- a/crates/zakuro-core/src/lib.rs
 +++ b/crates/zakuro-core/src/lib.rs
 @@ -1,2924 +1,2974 @@
@@ -9105,10 +9105,10 @@ index 0000000..1c2552f
 +serde = { version = "1.0.229", features = ["derive"] }
 diff --git a/crates/zakuro-ps5/src/lib.rs b/crates/zakuro-ps5/src/lib.rs
 new file mode 100644
-index 0000000..d8b9576
+index 0000000..c141aa6
 --- /dev/null
 +++ b/crates/zakuro-ps5/src/lib.rs
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,507 @@
 +//! the PS5 app's Rust half. entry.c calls zakuro_ps5_main, which runs the core's PS5 runner w/ the remaster added:
 +//! the same game logic as the desktop app (its games and qol modules, shared by path), and the DualSense's own
 +//! features answering it (rumble, the light bar, the adaptive triggers)
@@ -9195,6 +9195,54 @@ index 0000000..d8b9576
 +    fps_count: u32,
 +    fps_since: Option<Instant>,
 +    manual_shown: u8,
++    /// for playtesting w/o Remote Play: w/ a file called shots in the data folder (test builds only), both screens
++    /// are saved as PNGs to its shots folder every 5 seconds, the newest 60 kept, to fetch over the network
++    shots: Option<std::path::PathBuf>,
++    shot_count: u64,
++    /// for playtesting w/o Remote Play (test builds only): a file called press put in the data folder is read a few
++    /// times a second, then deleted, and its lines pressed from that moment, like the PC's ZAKURO_SCRIPT:
++    /// `<frames from now> <frames held> <buttons a+b|touch x y|stick x y>` and `repeat <every> <times>`
++    press_dir: Option<std::path::PathBuf>,
++    press_steps: Vec<PressStep>,
++    press_checked: u64,
++    /// the last press file's text and when: the same text again soon after is that file not yet gone, not a new one
++    press_last: (String, u64),
++}
++
++type PressStep = (u64, u64, zakuro_core::services::hid::PadState, Option<(u16, u16)>, (f32, f32));
++
++/// a press file's lines as steps from frame start on; a line that can't be read is left out, and said in the log
++fn press_steps(text: &str, start: u64) -> Vec<PressStep> {
++    use zakuro_core::services::hid::PadState;
++    let mut steps: Vec<PressStep> = Vec::new();
++    for line in text.lines() {
++        let words: Vec<&str> = line.split('#').next().unwrap_or("").split_whitespace().collect();
++        let step = || -> Option<Vec<PressStep>> {
++            if words.first() == Some(&"repeat") {
++                let (every, times): (u64, u64) = (words.get(1)?.parse().ok()?, words.get(2)?.parse().ok()?);
++                let last = *steps.last()?;
++                return Some((1..=times.min(10_000)).map(|n| (last.0 + every * n, last.1, last.2, last.3, last.4)).collect());
++            }
++            let (at, held): (u64, u64) = (words.first()?.parse().ok()?, words.get(1)?.parse().ok()?);
++            let mut step: PressStep = (start + at, held, PadState::empty(), None, (0.0, 0.0));
++            match *words.get(2)? {
++                "touch" => step.3 = Some((words.get(3)?.parse().ok()?, words.get(4)?.parse().ok()?)),
++                "stick" => step.4 = (words.get(3)?.parse().ok()?, words.get(4)?.parse().ok()?),
++                buttons => {
++                    for button in buttons.split('+') {
++                        step.2 |= PadState::from_name(&button.to_uppercase())?;
++                    }
++                }
++            }
++            Some(vec![step])
++        };
++        match step() {
++            Some(more) => steps.extend(more),
++            None if words.is_empty() => {}
++            None => log::warn!("test: press line not understood: {line}"),
++        }
++    }
++    steps
 +}
 +
 +/// the top screen's width w/ the one-screen layout: 16:9, the TV's shape
@@ -9213,6 +9261,15 @@ index 0000000..d8b9576
 +        self.autoblock = tests && data_dir.join("autoblock").exists();
 +        self.pack_dir = Some(zakuro_core::mods::textures(data_dir, program_id));
 +        self.autofight = tests && data_dir.join("autofight").exists();
++        if tests && data_dir.join("shots").is_file() {
++            let dir = data_dir.join("shot-pictures");
++            let _ = std::fs::create_dir_all(&dir);
++            log::info!("test: shots on, both screens saved to {} every 5 seconds", dir.display());
++            self.shots = Some(dir);
++        }
++        if tests {
++            self.press_dir = Some(data_dir.to_owned());
++        }
 +        if self.autofight {
 +            log::info!("test: autofight on, Mario's put on enemies and A's pressed in battle");
 +        }
@@ -9227,6 +9284,32 @@ index 0000000..d8b9576
 +    }
 +
 +    fn input(&mut self, _system: &mut System, buttons: u32, input: &mut InputState) {
++        if let Some(dir) = &self.press_dir {
++            let now = self.frame_now;
++            if now >= self.press_checked + 20 || now < self.press_checked {
++                self.press_checked = now;
++                let path = dir.join("press");
++                if let Ok(text) = std::fs::read_to_string(&path) {
++                    let _ = std::fs::remove_file(&path);
++                    if self.press_last.0 != text || now >= self.press_last.1 + 180 {
++                        self.press_steps = press_steps(&text, now + 2);
++                        log::info!("test: press file read at frame {now}, {} steps", self.press_steps.len());
++                        self.press_last = (text, now);
++                    }
++                }
++            }
++            for &(at, held, pressed, touch, stick) in &self.press_steps {
++                if now >= at && now < at + held {
++                    input.buttons |= pressed;
++                    if touch.is_some() {
++                        input.touch = touch;
++                    }
++                    if stick != (0.0, 0.0) {
++                        (input.circle_x, input.circle_y) = stick;
++                    }
++                }
++            }
++        }
 +        let Some(remaster) = self.remaster.as_mut() else { return };
 +        let menu = self.menu.get_or_insert_with(menu::Menu::new);
 +        if menu.input(remaster, buttons) {
@@ -9278,9 +9361,17 @@ index 0000000..d8b9576
 +                self.fight_went = true;
 +            }
 +            let way = if self.fight_left { zakuro_core::services::hid::PadState::LEFT } else { zakuro_core::services::hid::PadState::RIGHT };
++            // on the PS5 the d-pad's cursor doesn't pick one (A alone does nothing there): a tap on the album's
++            // spots in turn, so a spot emptied by the last sticker is passed over next time, then A for All set?
++            const SPOTS: [(u16, u16); 6] = [(150, 120), (190, 120), (230, 120), (110, 160), (150, 160), (190, 160)];
++            let spot = SPOTS[(self.frame_now / 240) as usize % SPOTS.len()];
 +            match self.frame_now % 240 {
-+                0..=2 => input.buttons |= way,
-+                20..=22 | 60..=62 => input.buttons |= zakuro_core::services::hid::PadState::A,
++                // (the d-pad turns the album's page on the PS5's panel: left alone)
++                0..=2 => {
++                    let _ = way;
++                }
++                20..=29 => input.touch = Some(spot),
++                60..=62 | 100..=102 => input.buttons |= zakuro_core::services::hid::PadState::A,
 +                _ => {}
 +            }
 +        }
@@ -9305,6 +9396,21 @@ index 0000000..d8b9576
 +    }
 +
 +    fn frame(&mut self, system: &mut System, frame: u64, effects: &mut Effects) {
++        if let Some(dir) = self.shots.as_ref().filter(|_| frame % 300 == 0) {
++            let n = self.shot_count;
++            self.shot_count += 1;
++            for (screen, name) in [(zakuro_common::Screen::Top, "top"), (zakuro_common::Screen::Bottom, "bottom")] {
++                let pixels = system.read_screen(screen);
++                let path = dir.join(format!("{n:05}_{name}.png"));
++                if let Err(error) = image::save_buffer(&path, &pixels, screen.width(), screen.height(), image::ExtendedColorType::Rgba8) {
++                    log::warn!("test: could not save {}: {error}", path.display());
++                }
++                if n >= 60 {
++                    let _ = std::fs::remove_file(dir.join(format!("{:05}_{name}.png", n - 60)));
++                }
++            }
++            log::info!("test: shot {n} at frame {frame}");
++        }
 +        let Some(remaster) = self.remaster.as_mut() else { return };
 +        let hp_before = remaster.scratch.get("battle_hp").copied();
 +        remaster.frame(system, frame);

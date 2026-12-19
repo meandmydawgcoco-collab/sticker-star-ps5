@@ -5,6 +5,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd -W)
 src=${1:?zakuro-src folder}; out=${2:?out dir}
 llvm="/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/VC/Tools/Llvm/x64/bin"
+# or the LLVM release (llvm.org) when Visual Studio's clang isn't installed
+[ -x "$llvm/clang.exe" ] || llvm="/c/Program Files/LLVM/bin"
 win="$here/../sdk-bin/ps5-payload-sdk/win"
 export PATH="$llvm:$PATH" RUSTC_BOOTSTRAP=1
 # no paths from this PC in the output: the source, Cargo's downloads, Rust's own library, and C code from build scripts
