@@ -6197,10 +6197,10 @@ index a5c9eaf..df50c2a 100644
                  changes.replaced,
 diff --git a/crates/zakuro-core/src/ps5.rs b/crates/zakuro-core/src/ps5.rs
 new file mode 100644
-index 0000000..3ff2c03
+index 0000000..6b9ead2
 --- /dev/null
 +++ b/crates/zakuro-core/src/ps5.rs
-@@ -0,0 +1,654 @@
+@@ -0,0 +1,655 @@
 +//! the PS5 runner: no window, no desktop libraries, the game straight to the TV
 +//! picture through PS5_Vulkan's driver, buttons from the DualSense (scePad), sound to sceAudioOut,
 +//! all three thru small C functions in ps5/src/entry.c
@@ -6285,7 +6285,7 @@ index 0000000..3ff2c03
 +        note: "Smooth blends the picture, Sharp keeps edges crisp, Pixels shows square pixels. Changes at once." },
 +    AppRow { key: "integer", label: "Whole-number scaling", choices: &["Off", "On"], default: 0,
 +        note: "On: the screens are only scaled by whole numbers, so every pixel is the same size (with borders). Changes at once." },
-+    AppRow { key: "resolution", label: "Resolution", choices: &["1x (3DS)", "2x", "3x", "4x (1440p)", "5x (4K)"], default: 4,
++    AppRow { key: "resolution", label: "Resolution", choices: &["1x (3DS, 240p)", "2x (480p)", "3x (720p)", "4x (960p)", "5x (1200p)", "6x (1440p)", "9x (4K)"], default: 4,
 +        note: "How sharp the game's 3D is drawn. From the next start." },
 +    AppRow { key: "interpolate", label: "Frame interpolation", choices: &["Off", "On"], default: 0,
 +        note: "Smooths a 30 fps game's motion by adding in-between frames. From the next start." },
@@ -6674,7 +6674,7 @@ index 0000000..3ff2c03
 +    // how many times the 3DS's size it draws at: 1 unless zakuro-resolution.txt in the app folder says 1 to 8
 +    // the settings menu's Resolution (zakuro-resolution.txt in the app folder when it was never set)
 +    load_app(data_dir);
-+    let scale = u32::from(app("resolution")) + 1;
++    let scale = [1, 2, 3, 4, 5, 6, 9][usize::from(app("resolution")).min(6)];
 +    report(&format!("drawing at {scale}x"));
 +    // zakuro-cpu-shaders in the app folder: the game's vertex shaders run on the CPU, as on a PC w/ an integrated GPU
 +    if std::path::Path::new("/app0/zakuro-cpu-shaders").exists() {
@@ -6850,7 +6850,8 @@ index 0000000..3ff2c03
 +            report(&format!("start-up screen hidden after frame {frames}: {hidden:#x}"));
 +        }
 +        frames += 1;
-+        if frames % 600 == 0 {
++        // the first minute only, to see how a start went: writing the log makes one frame late
++        if frames % 600 == 0 && frames <= 3600 {
 +            report(&format!("{frames} frames"));
 +        }
 +    }
@@ -8063,7 +8064,7 @@ index d454dc0..10806c7 100644
      /// and a link back up doesn't get gone round
      #[test]
 diff --git a/crates/zakuro-gpu/src/raster/hardware.rs b/crates/zakuro-gpu/src/raster/hardware.rs
-index 617c3c5..f8535b9 100644
+index 617c3c5..29c7fba 100644
 --- a/crates/zakuro-gpu/src/raster/hardware.rs
 +++ b/crates/zakuro-gpu/src/raster/hardware.rs
 @@ -37,6 +37,10 @@ use hasher::{QuickMap, QuickSet};
@@ -8086,7 +8087,34 @@ index 617c3c5..f8535b9 100644
  }
  
  struct Image {
-@@ -1195,16 +1201,19 @@ impl Compiler {
+@@ -437,6 +443,8 @@ struct Surface {
+     checked: bool,
+     /// the rows drawn into since guest memory last got the image, rows of memory from the buffer's start, whole rows of tiles
+     dirty: Option<(u32, u32)>,
++    /// when it was last drawn into, higher is later, among all of them
++    drawn_at: u64,
+     /// the rows of those whose reads the CPU was told to ask for first
+     guarded: Option<(u32, u32)>,
+     /// and those its writes have to wait for, see guard_writes
+@@ -580,6 +588,7 @@ impl Surface {
+             Some((from, to)) => (from.min(rows.0), to.max(rows.1)),
+             None => rows,
+         });
++        self.drawn_at = DRAWN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+         self.replaced();
+     }
+ 
+@@ -720,6 +729,9 @@ fn save_pipeline_cache(device: &ash::Device, cache: vk::PipelineCache, path: &st
+ /// how long the compiler thread waits between keeping what it compiled, a run that ends badly loses no more than that
+ const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
+ 
++/// counts the times any surface got drawn into, see Surface::drawn_at
++static DRAWN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
++
+ /// how much a surface holds the latest of some of its rows of memory, among those over the same rows,
+ /// what the GPU drew there and guest memory lacks first,
+ /// then the taller one (titles draw a shorter buffer into its start)
+@@ -1195,16 +1207,19 @@ impl Compiler {
          };
          let queue = Arc::new((Mutex::new(waiting), Condvar::new()));
          let (sent, made) = mpsc::channel();
@@ -8107,7 +8135,7 @@ index 617c3c5..f8535b9 100644
          Compiler { queue, made, outstanding: 0, asked: QuickSet::default(), threads }
      }
  
-@@ -1483,13 +1492,197 @@ fn compile_pipeline(
+@@ -1483,13 +1498,197 @@ fn compile_pipeline(
          .map_err(|(_, error)| format!("could not create a pipeline, {error}"))
  }
  
@@ -8306,7 +8334,7 @@ index 617c3c5..f8535b9 100644
      queue: vk::Queue,
      memory_types: vk::PhysicalDeviceMemoryProperties,
      uniform_alignment: u64,
-@@ -1653,7 +1846,7 @@ impl Hardware {
+@@ -1653,7 +1852,7 @@ impl Hardware {
          // safe bc the physical device came from this instance
          let properties = unsafe { instance.get_physical_device_properties(physical) };
          let name = properties.device_name_as_c_str().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -8315,7 +8343,7 @@ index 617c3c5..f8535b9 100644
  
          // safe bc everything below is made from the device just created, w/ create infos that live as long as each call
          unsafe {
-@@ -1699,7 +1892,7 @@ impl Hardware {
+@@ -1699,7 +1898,7 @@ impl Hardware {
              let set_layout = device
                  .create_descriptor_set_layout(
                      &vk::DescriptorSetLayoutCreateInfo::default()
@@ -8324,7 +8352,7 @@ index 617c3c5..f8535b9 100644
                          .bindings(&bindings),
                      None,
                  )
-@@ -1708,6 +1901,7 @@ impl Hardware {
+@@ -1708,6 +1907,7 @@ impl Hardware {
              let layout = device
                  .create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts), None)
                  .map_err(vk_error("create a pipeline layout"))?;
@@ -8332,7 +8360,7 @@ index 617c3c5..f8535b9 100644
              let module = |spirv: &[u8]| -> Result<vk::ShaderModule, String> {
                  let words = ash::util::read_spv(&mut Cursor::new(spirv)).map_err(|e| e.to_string())?;
                  device
-@@ -1725,6 +1919,7 @@ impl Hardware {
+@@ -1725,6 +1925,7 @@ impl Hardware {
                  size: 0,
                  mapped: std::ptr::null_mut(),
                  incoherent: false,
@@ -8340,7 +8368,7 @@ index 617c3c5..f8535b9 100644
              };
              let depth_format = depth_format(&instance, physical).ok_or("the GPU can't draw into a depth and stencil format")?;
              if depth_format == FLOAT_DEPTH_FORMAT {
-@@ -1741,15 +1936,20 @@ impl Hardware {
+@@ -1741,15 +1942,20 @@ impl Hardware {
                  log::info!("the GPU can't blit depth buffers, they are scaled on the CPU on their way to and from memory");
              }
              let timestamps = instance.get_physical_device_queue_family_properties(physical)[family as usize].timestamp_valid_bits > 0;
@@ -8361,7 +8389,16 @@ index 617c3c5..f8535b9 100644
              let mut hardware = Hardware {
                  ring: unmade(),
                  in_flight: VecDeque::with_capacity(IN_FLIGHT),
-@@ -1965,7 +2165,8 @@ impl Hardware {
+@@ -1921,7 +2127,7 @@ impl Hardware {
+     pub fn set_scale(&mut self, scale: u32) -> u32 {
+         if self.surfaces.is_empty() && self.blits {
+             // up to 8, and no more than keeps the biggest buffers (1024 pixels across) inside what the GPU makes
+-            self.scale = scale.clamp(1, 8).min((self.max_image_size / 1024).max(1));
++            self.scale = scale.clamp(1, 9).min((self.max_image_size / 1024).max(1));
+         }
+         self.scale
+     }
+@@ -1965,7 +2171,8 @@ impl Hardware {
                  }
              };
              let incoherent = !flags.contains(vk::MemoryPropertyFlags::HOST_COHERENT);
@@ -8371,7 +8408,7 @@ index 617c3c5..f8535b9 100644
          }
      }
  
-@@ -2092,6 +2293,7 @@ impl Hardware {
+@@ -2092,6 +2299,7 @@ impl Hardware {
              self.recording = true;
              self.set = Set::default();
              self.pushed = [None; BINDINGS];
@@ -8379,7 +8416,15 @@ index 617c3c5..f8535b9 100644
              self.start_timing()?;
              // the batch b4 may still be running
              self.unfenced = true;
-@@ -2494,7 +2696,7 @@ impl Hardware {
+@@ -2469,6 +2677,7 @@ impl Hardware {
+                     watch: None,
+                     checked: false,
+                     dirty: None,
++                    drawn_at: 0,
+                     guarded: None,
+                     write_guarded: None,
+                     cleared: None,
+@@ -2494,7 +2703,7 @@ impl Hardware {
          let row = self.surfaces[index].row_bytes();
          let (from, to) = rows.map_or((addr, size), |(start, end)| (addr + start * row, (end - start) * row));
          let others: Vec<usize> = (0..self.surfaces.len())
@@ -8388,7 +8433,7 @@ index 617c3c5..f8535b9 100644
              .collect();
          if !others.is_empty() {
              self.write_back(memory, others)?;
-@@ -2534,6 +2736,44 @@ impl Hardware {
+@@ -2534,6 +2743,44 @@ impl Hardware {
          Ok(index)
      }
  
@@ -8433,7 +8478,7 @@ index 617c3c5..f8535b9 100644
      /// the GPU drew rows of a surface that other surfaces over the same memory hold older,
      /// the next use of one looks at memory again after what this one drew gets written back
      /// the other buffer of the same draw is left alone, titles pack color and depth next to each other
-@@ -2544,7 +2784,7 @@ impl Hardware {
+@@ -2544,7 +2791,7 @@ impl Hardware {
          let (start, end) = (start / 8 * 8, end.div_ceil(8).saturating_mul(8).min(s.height));
          let (addr, len) = (s.addr + start * row, end.saturating_sub(start) * row);
          for i in 0..self.surfaces.len() {
@@ -8442,7 +8487,7 @@ index 617c3c5..f8535b9 100644
                  self.surfaces[i].checked = false;
              }
          }
-@@ -3055,6 +3295,10 @@ impl Hardware {
+@@ -3055,6 +3302,10 @@ impl Hardware {
      fn cached(&mut self, key: PipelineKey) -> Option<vk::Pipeline> {
          let modules = [self.vertex_module(key.vertex), fragment_module(self.fragment_modules(), &key)];
          let started = std::time::Instant::now();
@@ -8453,7 +8498,7 @@ index 617c3c5..f8535b9 100644
          let flags = vk::PipelineCreateFlags::FAIL_ON_PIPELINE_COMPILE_REQUIRED;
          let pipeline = compile_pipeline(&self.device, self.pipeline_cache, self.layout, modules, &key, flags, self.dynamic, self.depth_format).ok()?;
          log::debug!(
-@@ -4181,7 +4425,7 @@ impl Hardware {
+@@ -4181,7 +4432,7 @@ impl Hardware {
                  }
              }
              if !writes.is_empty() {
@@ -8462,7 +8507,7 @@ index 617c3c5..f8535b9 100644
              }
              self.draws += 1;
              match vertex_infos {
-@@ -4344,6 +4588,9 @@ impl Hardware {
+@@ -4344,6 +4595,9 @@ impl Hardware {
          let (source, target) = loop {
              // the rows it reads, what's drawn over the rest stays on the GPU
              let source = self.surface_rows(memory, addr, input_size, input_kind, tiled, Some((row, row + rows)))?;
@@ -8472,7 +8517,7 @@ index 617c3c5..f8535b9 100644
              let target = self.surface(memory, t.output, output_size, output_kind, t.output_tiled)?;
              if self.surfaces[source].checked && self.surfaces[target].checked {
                  break (source, target);
-@@ -4400,6 +4647,13 @@ impl Hardware {
+@@ -4400,6 +4654,13 @@ impl Hardware {
              self.upright_image(target, true)?;
          }
          self.submit()?;
@@ -8486,7 +8531,7 @@ index 617c3c5..f8535b9 100644
          Ok(true)
      }
  
-@@ -4542,7 +4796,7 @@ impl Hardware {
+@@ -4542,7 +4803,7 @@ impl Hardware {
          // safe bc we're recording, outside rendering, on images in the general layout made for storage
          unsafe {
              self.device.cmd_bind_pipeline(self.commands, vk::PipelineBindPoint::COMPUTE, pipeline);
@@ -8495,7 +8540,7 @@ index 617c3c5..f8535b9 100644
              self.device.cmd_push_constants(self.commands, layout, vk::ShaderStageFlags::COMPUTE, 0, &bytes);
              self.unfenced = true;
              self.device.cmd_dispatch(self.commands, size.0.div_ceil(8), size.1.div_ceil(8), 1);
-@@ -4790,7 +5044,7 @@ impl Hardware {
+@@ -4790,7 +5051,7 @@ impl Hardware {
              self.device.cmd_copy_image_to_buffer(self.commands, image, vk::ImageLayout::GENERAL, samples, &regions);
              self.barrier();
              self.device.cmd_bind_pipeline(self.commands, vk::PipelineBindPoint::COMPUTE, pipeline);
@@ -8504,7 +8549,7 @@ index 617c3c5..f8535b9 100644
              self.device.cmd_push_constants(self.commands, layout, vk::ShaderStageFlags::COMPUTE, 0, &constants);
              self.unfenced = true;
              self.device.cmd_dispatch(self.commands, texture_width.div_ceil(8), texture_height.div_ceil(8), 1);
-@@ -4878,7 +5132,7 @@ impl Hardware {
+@@ -4878,7 +5139,7 @@ impl Hardware {
          // the host only reads it once this batch is done
          unsafe {
              self.device.cmd_bind_pipeline(self.commands, vk::PipelineBindPoint::COMPUTE, pipeline);
@@ -8513,7 +8558,7 @@ index 617c3c5..f8535b9 100644
              self.device.cmd_push_constants(self.commands, layout, vk::ShaderStageFlags::COMPUTE, 0, &constants);
              self.unfenced = true;
              self.device.cmd_dispatch(self.commands, width.div_ceil(8), height.div_ceil(8), 1);
-@@ -4939,7 +5193,7 @@ impl Hardware {
+@@ -4939,7 +5200,7 @@ impl Hardware {
          // the presenter only reads the target in a later submission, behind a barrier of its own
          unsafe {
              self.device.cmd_bind_pipeline(self.commands, vk::PipelineBindPoint::COMPUTE, pipeline);
@@ -8522,7 +8567,7 @@ index 617c3c5..f8535b9 100644
              self.device.cmd_push_constants(self.commands, layout, vk::ShaderStageFlags::COMPUTE, 0, &constants);
              self.unfenced = true;
              self.device.cmd_dispatch(self.commands, width.div_ceil(8), height.div_ceil(8), 1);
-@@ -5177,7 +5431,7 @@ impl Hardware {
+@@ -5177,7 +5438,7 @@ impl Hardware {
      }
  
      /// a compute pipeline running spirv, w/ a pushed descriptor per binding and push constants of push bytes
@@ -8531,7 +8576,7 @@ index 617c3c5..f8535b9 100644
          // safe bc it's plain object creation on our device, w/ create infos that live as long as each call
          unsafe {
              let words = ash::util::read_spv(&mut Cursor::new(spirv)).map_err(|e| e.to_string())?;
-@@ -5200,7 +5454,7 @@ impl Hardware {
+@@ -5200,7 +5461,7 @@ impl Hardware {
                  .device
                  .create_descriptor_set_layout(
                      &vk::DescriptorSetLayoutCreateInfo::default()
@@ -8540,7 +8585,7 @@ index 617c3c5..f8535b9 100644
                          .bindings(&bindings),
                      None,
                  )
-@@ -5214,6 +5468,7 @@ impl Hardware {
+@@ -5214,6 +5475,7 @@ impl Hardware {
                      None,
                  )
                  .map_err(vk_error("create a pipeline layout"))?;
@@ -8548,7 +8593,7 @@ index 617c3c5..f8535b9 100644
              let stage = vk::PipelineShaderStageCreateInfo::default()
                  .stage(vk::ShaderStageFlags::COMPUTE)
                  .module(shader)
-@@ -5416,6 +5671,7 @@ impl Hardware {
+@@ -5416,6 +5678,7 @@ impl Hardware {
                  .reset_command_buffer(frame.commands, vk::CommandBufferResetFlags::empty())
                  .map_err(vk_error("reset a command buffer"))?;
          }
@@ -8556,15 +8601,33 @@ index 617c3c5..f8535b9 100644
          let batch = frame.pending.take();
          self.add_times(frame.commands)?;
          self.free.push(frame);
-@@ -5439,6 +5695,7 @@ impl Hardware {
+@@ -5439,8 +5702,25 @@ impl Hardware {
  
      /// writes the given surfaces back to guest memory, from their captures when those still hold them,
      /// otherwise running the batch and reading them back
 +    #[track_caller]
      fn write_back<M: GpuMemory>(&mut self, memory: &mut M, dirty: Vec<usize>) -> Result<(), String> {
          self.mark(Work::Download, false);
++        // a buffer kept apart from another over the same memory (see apart) leaves out what the other drew there since,
++        // or its older picture would land on that one: Sticker Star's album turns a page from a copy of the bottom screen
++        for &i in &dirty {
++            for j in 0..self.surfaces.len() {
++                let (old, new) = (&self.surfaces[i], &self.surfaces[j]);
++                if i == j || new.drawn_at <= old.drawn_at || !apart(old, new) {
++                    continue;
++                }
++                let Some((from, to)) = new.dirty else { continue };
++                let row = new.row_bytes();
++                let (addr, len) = (new.addr + from * row, (to - from) * row);
++                if old.dirty_overlaps(addr, len) {
++                    self.surfaces[i].supersede(addr, len);
++                }
++            }
++        }
          let (captured, others): (Vec<usize>, Vec<usize>) =
-@@ -5460,13 +5717,20 @@ impl Hardware {
+             dirty.into_iter().partition(|&i| self.surfaces[i].captured().is_some());
+         if !others.is_empty() {
+@@ -5460,13 +5740,20 @@ impl Hardware {
              }
              // safe bc the batch that filled the buffer is done, and nothing writes it again b4 this returns
              let data = unsafe { std::slice::from_raw_parts(buffer.mapped, buffer.size as usize) };
@@ -8586,7 +8649,7 @@ index 617c3c5..f8535b9 100644
          self.begin()?;
          self.end_rendering();
  
-@@ -5539,16 +5803,19 @@ impl Hardware {
+@@ -5539,16 +5826,19 @@ impl Hardware {
  
          self.submit()?;
          self.wait()?;
@@ -8607,7 +8670,7 @@ index 617c3c5..f8535b9 100644
              match factor(&self.surfaces[i]) {
                  1 => self.store(memory, i, data),
                  n => {
-@@ -5558,6 +5825,10 @@ impl Hardware {
+@@ -5558,6 +5848,10 @@ impl Hardware {
                  }
              }
          }
@@ -8618,7 +8681,7 @@ index 617c3c5..f8535b9 100644
          Ok(())
      }
  
-@@ -5743,6 +6014,7 @@ impl Drop for Hardware {
+@@ -5743,6 +6037,7 @@ impl Drop for Hardware {
                  self.device.destroy_shader_module(module, None);
              }
              self.device.destroy_pipeline_layout(self.layout, None);
@@ -8626,7 +8689,7 @@ index 617c3c5..f8535b9 100644
              self.device.destroy_descriptor_set_layout(self.set_layout, None);
              self.device.destroy_fence(self.fence, None);
              for frame in self.free.iter().chain(&self.in_flight) {
-@@ -5854,11 +6126,52 @@ fn renders_on(instance: &ash::Instance, device: vk::PhysicalDevice) -> bool {
+@@ -5854,11 +6149,52 @@ fn renders_on(instance: &ash::Instance, device: vk::PhysicalDevice) -> bool {
              instance.enumerate_device_extension_properties(device).unwrap_or_default(),
          )
      };
@@ -8684,7 +8747,7 @@ index 617c3c5..f8535b9 100644
  }
  
  /// the format a GPU draws depth buffers into, DEPTH_FORMAT (the console's 24 bits) or where it can't, FLOAT_DEPTH_FORMAT
-@@ -5896,7 +6209,24 @@ pub(crate) fn render_device(
+@@ -5896,7 +6232,24 @@ pub(crate) fn render_device(
  ) -> Result<SharedDevice, String> {
      let priorities = [1.0];
      let queues = [vk::DeviceQueueCreateInfo::default().queue_family_index(family).queue_priorities(&priorities)];
@@ -8710,7 +8773,7 @@ index 617c3c5..f8535b9 100644
      extensions.extend_from_slice(extra);
      extensions.extend(crate::instance::portability_subset(instance, physical).map(std::ffi::CStr::as_ptr));
      // safe bc the physical device came from this instance
-@@ -5929,8 +6259,15 @@ pub(crate) fn render_device(
+@@ -5929,8 +6282,15 @@ pub(crate) fn render_device(
      let mut info = vk::DeviceCreateInfo::default()
          .queue_create_infos(&queues)
          .enabled_extension_names(&extensions)
@@ -8728,7 +8791,7 @@ index 617c3c5..f8535b9 100644
      if dynamic.blend {
          info = info.push_next(&mut blend_state);
      }
-@@ -5939,10 +6276,11 @@ pub(crate) fn render_device(
+@@ -5939,10 +6299,11 @@ pub(crate) fn render_device(
      }
      // safe bc the caller checked the device has all of this
      let device = unsafe { instance.create_device(physical, &info, None) }.map_err(vk_error("create a device"))?;
@@ -8741,7 +8804,7 @@ index 617c3c5..f8535b9 100644
  }
  
  /// which of the blend state the device lets draws set as they go, none w/ ZAKURO_STATIC_BLEND set, to compare the two
-@@ -6015,7 +6353,7 @@ fn pick(instance: &ash::Instance) -> Result<(vk::PhysicalDevice, u32), String> {
+@@ -6015,7 +6376,7 @@ fn pick(instance: &ash::Instance) -> Result<(vk::PhysicalDevice, u32), String> {
          }
      }
      best.map(|(_, device, family)| (device, family))
@@ -9105,10 +9168,10 @@ index 0000000..1c2552f
 +serde = { version = "1.0.229", features = ["derive"] }
 diff --git a/crates/zakuro-ps5/src/lib.rs b/crates/zakuro-ps5/src/lib.rs
 new file mode 100644
-index 0000000..c141aa6
+index 0000000..9aa747d
 --- /dev/null
 +++ b/crates/zakuro-ps5/src/lib.rs
-@@ -0,0 +1,507 @@
+@@ -0,0 +1,529 @@
 +//! the PS5 app's Rust half. entry.c calls zakuro_ps5_main, which runs the core's PS5 runner w/ the remaster added:
 +//! the same game logic as the desktop app (its games and qol modules, shared by path), and the DualSense's own
 +//! features answering it (rumble, the light bar, the adaptive triggers)
@@ -9147,6 +9210,13 @@ index 0000000..c141aa6
 +#[no_mangle]
 +pub unsafe extern "C" fn zakuro_ps5_main(game: *const c_char, update: *const c_char, code: *const c_char, data_dir: *const c_char) -> c_int {
 +    let mut extras = Remastered::default();
++    // test builds only (built w/ ZAKURO_TEST_AUTOPLAY): w/ a folder called test-data in the data folder, that's the
++    // data folder instead, so a playtest has its own saves and settings and never opens the player's
++    let test_dir = option_env!("ZAKURO_TEST_AUTOPLAY").and_then(|_| {
++        let dir = Path::new(unsafe { std::ffi::CStr::from_ptr(data_dir) }.to_str().ok()?).join("test-data");
++        dir.is_dir().then(|| std::ffi::CString::new(dir.to_str()?).ok()).flatten()
++    });
++    let data_dir = test_dir.as_ref().map_or(data_dir, |dir| dir.as_ptr());
 +    unsafe { zakuro_ps5::main_with(game, update, code, data_dir, &mut extras) }
 +}
 +
@@ -9156,6 +9226,8 @@ index 0000000..c141aa6
 +
 +#[derive(Default)]
 +struct Remastered {
++    /// for the log (test builds): when the last 600 frames began, the last frame, the longest one and the slow ones
++    timing: Option<(Instant, Instant, f32, u32)>,
 +    remaster: Option<Remaster>,
 +    menu: Option<menu::Menu>,
 +    /// the frame the block cue's trigger shake ends at
@@ -9555,6 +9627,19 @@ index 0000000..c141aa6
 +                _ => Trigger::Feedback { position: 2, strength: 3 },
 +            });
 +        }
++        if option_env!("ZAKURO_TEST_AUTOPLAY").is_some() {
++            let now = Instant::now();
++            let (since, last, longest, slow) = self.timing.get_or_insert((now, now, 0.0, 0));
++            let took = (now - *last).as_secs_f32() * 1000.0;
++            *last = now;
++            *longest = longest.max(took);
++            *slow += u32::from(took > 34.0);
++            if frame % 600 == 0 {
++                let seconds = (now - *since).as_secs_f32();
++                log::info!("timing: 600 frames in {seconds:.2} s, {:.1} fps, longest {longest:.0} ms, {slow} over 34 ms, battle {battle}", 600.0 / seconds);
++                self.timing = Some((now, now, 0.0, 0));
++            }
++        }
 +        // the light bar: Sticker Star's gold on the field, red in a battle, purple against a boss
 +        effects.light = Some(match battle {
 +            0 => [255, 170, 20],
@@ -9618,10 +9703,10 @@ index 0000000..c141aa6
 +}
 diff --git a/crates/zakuro-ps5/src/menu.rs b/crates/zakuro-ps5/src/menu.rs
 new file mode 100644
-index 0000000..5fe0934
+index 0000000..7a6bc8b
 --- /dev/null
 +++ b/crates/zakuro-ps5/src/menu.rs
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,363 @@
 +//! the remaster menu on the PS5: the touchpad's click opens and closes it over the game. It's driven by the
 +//! controller alone: up and down pick, left and right change, Circle opens or changes (the game's A), Cross goes
 +//! back (its B). Drawn w/ egui into the overlay the presenter draws over the screens, like the desktop app's menu.
@@ -9637,8 +9722,8 @@ index 0000000..5fe0934
 +
 +use crate::qol::remaster::Remaster;
 +
-+/// the overlay's points to the picture's pixels: 4K drawn as 1280 by 720 points
-+const SCALE: f32 = 3.0;
++/// how many of the overlay's points the picture is high, 4K or 1080p: big enough to read from a couch
++const HIGH: f32 = 560.0;
 +/// how long a toast stays, in seconds
 +const TOAST: f64 = 4.0;
 +
@@ -9789,13 +9874,14 @@ index 0000000..5fe0934
 +            return None;
 +        }
 +        self.drawn = showing;
-+        let size = egui::vec2(width as f32 / SCALE, height as f32 / SCALE);
++        let scale = (height as f32 / HIGH).max(1.0);
++        let size = egui::vec2(width as f32 / scale, height as f32 / scale);
 +        let mut input = egui::RawInput {
 +            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
 +            time: Some(now),
 +            ..Default::default()
 +        };
-+        input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(SCALE);
++        input.viewports.entry(ViewportId::ROOT).or_default().native_pixels_per_point = Some(scale);
 +        let (open, section, row) = (self.open, self.section, self.row);
 +        let toasts: Vec<String> = self.toasts.iter().map(|(_, text)| text.clone()).collect();
 +        let ctx = self.ctx.clone();
