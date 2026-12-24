@@ -30,6 +30,8 @@ Tested on one PS5 (jailbroken, homebrew installed to `/data/homebrew/PPSA93160`)
 - **All 38 levels played on the PS5 (v0.1.1):** each was loaded from the world map, walked into
   and fought in, with no crash or error in any of them. Battles (stickers, the block cue, enemy HP),
   the world map, the album and Paperize shown as a panel on the one-screen layout all work.
+- **Up to true 4K** (Resolution 9x in the menu): about 58 to 60 frames a second in the places tried (levels in worlds 1, 2,
+  3 and 5 with fights, and Decalburg), with a short hitch when a new area loads. 5x (1200p) is the default.
 - DualSense controls, rumble, adaptive triggers and light bar, the one-screen (smart) layout, the
   texture pack and mods (World 3 keeps its own textures with the TTYD-style mod on).
 - Block timing (Easy / Regular / Hard) and the block cue.

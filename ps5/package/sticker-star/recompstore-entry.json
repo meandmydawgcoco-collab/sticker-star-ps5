@@ -3,7 +3,7 @@
   "name": "Paper Mario: Sticker Star Remastered",
   "kind": "community",
   "author": "meandmydawgcoco-collab",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "blurb": "Bring your own game. Built on Zakuro.",
   "needs": "Your own decrypted 3DS game. For now you build the app on your PC from it (see the README): the fast app holds your game's code, so it can't be handed out.",
   "source": {
