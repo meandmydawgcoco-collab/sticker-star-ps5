@@ -1,0 +1,14 @@
+[package]
+name = "zakuro-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zakuro as the library an Android app's activity starts, empty on anything else"
+
+[lib]
+name = "zakuro_android"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+zakuro = { path = "../zakuro" }
+winit = { version = "0.30", features = ["android-native-activity"] }

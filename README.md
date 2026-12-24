@@ -7,20 +7,29 @@
 > If a comment tells you to run one, don't, and report it.
 
 Paper Mario: Sticker Star (3DS) on a jailbroken PS5, with the Sticker Star PC Remastered
-menu and fixes. It runs on [Zakuro](https://github.com/fearkov/zakuro) (the PS5 core is a patch to
-Zakuro 0.2.33) and draws with [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) (Mesa RADV).
+menu and fixes. It runs on [Zakuro](https://github.com/fearkov/zakuro) (version 0.2.33, changed for the PS5) and draws with [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) (Mesa RADV).
 
 The PC, Android, Mac and Linux version is
 [sticker-star-pc](https://github.com/meandmydawgcoco-collab/sticker-star-pc).
 
-## Bring your own game
+## How to play
 
 **No game files are in this repository or its releases, and none ever will be.**
-You need your own decrypted dump of the European 3DS game (title `00040000000A5F00`).
+You need a jailbroken PS5, a Windows PC, and your own decrypted dump of the European 3DS game (title `00040000000A5F00`).
 
-The PS5 app that runs fast has the game's own code built into it, made from your dump on
-your PC. That app is yours alone: never share your `eboot.bin`. So this release is the
-source and the scripts to build it, not a ready-made app.
+1. Download **Sticker-Star-PS5.zip** and **Make-PS5-game-file.zip** from the
+   [latest release](https://github.com/meandmydawgcoco-collab/sticker-star-ps5/releases/latest).
+2. **On your PC**, unzip the second one and double-click `Make-PS5-game-file.exe`. Pick your game. It makes
+   `00040000000A5F00.ps5.prx`, the game's code turned into PS5 code. This took 5 to 6 minutes on a 6-core laptop processor (Ryzen 5 7535HS); older PCs take longer. It keeps the PC busy.
+   The first time it downloads a C compiler (Zig, about 100 MB, from ziglang.org or its mirrors).
+3. **On your PS5**, put the app's folder `PPSA93160` in `/data/homebrew/`, and copy these next to its `eboot.bin`:
+   - your game, as `game.cia` (or `.3ds`)
+   - `00040000000A5F00.ps5.prx`
+4. Register the app with your homebrew loader and start it.
+
+If a file is missing or didn't copy fully, the app says so in a PS5 notification and stops.
+
+**Never share your `.ps5.prx`**: it's the game's own code, for your PS5 only. The app itself has no game code in it.
 
 ## Status
 
@@ -35,11 +44,6 @@ Tested on one PS5 (jailbroken, homebrew installed to `/data/homebrew/PPSA93160`)
 - DualSense controls, rumble, adaptive triggers and light bar, the one-screen (smart) layout, the
   texture pack and mods (World 3 keeps its own textures with the TTYD-style mod on).
 - Block timing (Easy / Regular / Hard) and the block cue.
-
-Not yet done:
-
-- Loading the game's code from a separate file (`00040000000A5F00.ps5.so`) instead of
-  building it into the app. Until that works, you must build the app yourself.
 
 Test builds (built with `ZAKURO_TEST_AUTOPLAY=1`, never for playing) can save both screens as pictures
 every 5 seconds (a file called `shots` in `zakuro-data`) and take button presses from a file called
@@ -60,41 +64,30 @@ both files.
 | Touchpad click | | The remaster's settings menu |
 | Options + Touchpad click | | Quit to the PS5 home screen |
 
-## Building the app
+## Building it yourself
 
-You need a Windows PC with WSL (Ubuntu), about 30 GB free and a couple of hours the first time.
+All the source is here as normal files: `zakuro/` is Zakuro 0.2.33 with the PS5 changes, `ps5/` is the PS5 app and
+`ps5/maker/` the PC tool. You need a Windows PC with WSL (Ubuntu), about 30 GB free and a couple of hours the first time.
 
 1. **Tools on Windows**: Rust (`rustup target add x86_64-unknown-freebsd`, `rustup component add rust-src`),
    Visual Studio 2022 Build Tools with its clang (or the LLVM release from llvm.org), Git for Windows, and the
    [ps5-payload-sdk](https://github.com/ps5-payload-dev/sdk) v0.50 unpacked in `sdk-bin/`.
-2. **Zakuro with the PS5 changes**: get Zakuro's source at version 0.2.33 (https://github.com/fearkov/zakuro) into `zakuro-ss/`,
-   then `git apply zakuro-patch/sticker-star-ps5.patch` inside it.
-3. **The PS5 core**: in Git Bash, `bash ps5/build-core.sh zakuro-ss target-ss-std`.
-4. **WSL, once**: `sudo bash ps5/wsl/01-packages.sh`, then `bash ps5/wsl/02-build.sh`
+2. **The PS5 core**: in Git Bash, `bash ps5/build-core.sh "$PWD/zakuro" "$PWD/target-ss-std"`.
+3. **WSL, once**: `sudo bash ps5/wsl/01-packages.sh`, then `bash ps5/wsl/02-build.sh`
    (fetches and builds PS5_Vulkan's RADV).
-5. **Your game's code**: build [3dsrecomp](https://github.com/fearkov/3dsrecomp) and run
-   `3dsrecomp port "<your dump>.cia" ps5/out/game-code-ss` with `CC` set to the SDK's
-   `prospero-clang.cmd -fPIC -fvisibility=hidden`. Then in WSL `bash ps5/wsl/04-game-code.sh ss`.
-6. **The app**: in WSL `bash ps5/wsl/03-link.sh ss`. It makes `ps5/out/app-PPSA93160/`
+4. **The app**: in WSL `NO_GAME_CODE=1 bash ps5/wsl/03-link.sh ss`. It makes `ps5/out/app-PPSA93160/`
    (`eboot.bin`, `sce_sys`, `sce_module`).
-7. **On the PS5**: copy that folder to `/data/homebrew/PPSA93160/`, put your game there as
-   `game.3ds` (or `.cia`), and register the app with your homebrew loader.
+5. **The PC tool**: in Git Bash with MinGW's gcc, `bash ps5/maker/build.sh`.
 
 Saves, settings and logs are kept in `/data/homebrew/PPSA93160/`.
 
-## RecompStore
-
-`ps5/package/sticker-star/recompstore-entry.json` is the catalog entry. Its title ID
-`PPSA93160` was checked as free in RecompStore's catalog. Because the fast app holds your
-game's code, the store can't hand out a ready-made one, so it isn't listed there yet.
-It will be once the separate game-code file loads on the console.
-
 ## Licenses
 
-- This repository's own files: MIT (`LICENSE`).
-- Zakuro: MIT (`zakuro-patch/LICENSE-zakuro.txt`).
-- PS5_Vulkan, its Mesa fork and payload SDK fork are fetched by `02-build.sh` under their own licenses
-  (GPL-3.0-or-later / MIT). None of their files are in this repository.
+- **The app and the PC tool you download are GPL-3.0-or-later** (`LICENSE-GPL-3.0.txt`), because they contain parts of
+  [PS5_Vulkan](https://github.com/mihawk-99/PS5_Vulkan) (commit `7f492b4c6f67a4e8c8c67a4272cfeef22abea9cc`: its RADV
+  driver, its small `libc.prx` and `ps5-native-tool`). This repository, that commit and what its scripts fetch are the full source.
+- This repository's own files: also MIT (`LICENSE`). Zakuro and 3dsrecomp: MIT (`zakuro/LICENSE`).
+- `ps5/maker/native/`: ps5-native-tool, GPL-3.0-or-later. `ps5/maker/zlib/`: zlib's own license.
 
 Paper Mario is Nintendo's. This project is not made or endorsed by Nintendo.
 

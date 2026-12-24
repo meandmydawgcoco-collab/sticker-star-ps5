@@ -1,0 +1,19 @@
+[package]
+name = "zakuro-ps5"
+version.workspace = true
+edition.workspace = true
+description = "the PS5 app's Rust half: Zakuro's core w/ the remaster (the desktop crate's games and qol modules) and the DualSense's own features"
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+zakuro-core = { workspace = true, features = ["ps5-extras"] }
+log.workspace = true
+zakuro-fs.workspace = true
+zakuro-common.workspace = true
+zakuro-gpu.workspace = true
+toml = "1.1.6"
+egui = { version = "0.36", default-features = false, features = ["default_fonts"] }
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+serde = { version = "1.0.229", features = ["derive"] }

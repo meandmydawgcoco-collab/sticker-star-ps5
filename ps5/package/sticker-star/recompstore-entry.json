@@ -3,13 +3,13 @@
   "name": "Paper Mario: Sticker Star Remastered",
   "kind": "community",
   "author": "meandmydawgcoco-collab",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "blurb": "Bring your own game. Built on Zakuro.",
-  "needs": "Your own decrypted 3DS game. For now you build the app on your PC from it (see the README): the fast app holds your game's code, so it can't be handed out.",
+  "needs": "Your own decrypted copy of the European 3DS game, and a Windows PC to make its PS5 file once with Make-PS5-game-file.exe.",
   "source": {
     "type": "github",
     "repo": "meandmydawgcoco-collab/sticker-star-ps5",
-    "asset": "sticker-star-ps5-*-PPSA93160.zip",
+    "asset": "Sticker-Star-PS5.zip",
     "inside": "PPSA93160"
   },
   "setup": {
@@ -17,19 +17,19 @@
     "slots": [
       {
         "key": "game",
-        "label": "Your own decrypted dump of the game (.3ds, .cci or .cia), title 00040000000A5F00.",
+        "label": "Your own decrypted dump of the European game (.3ds, .cci or .cia), title 00040000000A5F00.",
         "kind": "file",
         "to": ".",
         "ext": ".3ds .cci .cia",
-        "name": "game.3ds"
+        "name": "game.cia"
       },
       {
         "key": "ps5file",
-        "label": "The game's PS5 file, 00040000000A5F00.ps5.so, made from your dump on a Windows PC with 'Make the PS5 file.bat'. Without it the game runs far too slowly.",
+        "label": "The game's PS5 file, 00040000000A5F00.ps5.prx. You make it from your own game on a Windows PC with Make-PS5-game-file.exe, from the same release.",
         "kind": "file",
         "to": ".",
-        "ext": ".so",
-        "name": "00040000000A5F00.ps5.so"
+        "ext": ".prx",
+        "name": "00040000000A5F00.ps5.prx"
       }
     ]
   }
